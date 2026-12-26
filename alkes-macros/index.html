@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="hr">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="stylesheet" href="/src/styles.css" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Alkes makroi</title>
+    <script type="module" src="/src/main.ts" defer></script>
+  </head>
+
+  <body>
+    <main class="builder">
+      <h1>Alkes makroi</h1>
+
+      <section class="panel">
+        <h2 class="panel-title">Blokovi (Blocks)</h2>
+        <div id="palette" class="palette"></div>
+      </section>
+
+      <section class="panel">
+        <h2 class="panel-title">Sekvencija (Sequence)</h2>
+        <ol id="sequence" class="sequence"></ol>
+        <div class="run-row">
+          <button id="run-btn" type="button">Pusti (Run)</button>
+          <button id="save-btn" type="button">Spremi (Save)</button>
+          <button id="load-btn" type="button">Učitaj (Load)</button>
+          <span id="status" class="status"></span>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2 class="panel-title">Ciljna aplikacija (Target app)</h2>
+        <div id="target-picked" class="target-picked">— niko odabrano —</div>
+        <ul id="target-list" class="target-list"></ul>
+      </section>
+    </main>
+  </body>
+</html>
