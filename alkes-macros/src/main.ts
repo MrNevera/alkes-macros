@@ -85,11 +85,26 @@ function renderSteps(list: Step[], root: Step[]): HTMLElement[] {
     for (const p of b?.params ?? []) {
       const row = document.createElement("label");
       row.className = "param-row";
-      row.textContent = p + " ";
+      row.textContent = p === "template" ? "Screenshot: " : `${p}: `;
       const input = document.createElement("input");
-      input.value = s.params[p] ?? "";
-      input.addEventListener("input", () => { s.params[p] = input.value; });
-      row.appendChild(input);
+      if (p === "template") {
+        // ponytail: stores basename only; runner loads runner/assets/<name>. Copy bytes when a save command exists.
+        input.type = "file";
+        input.accept = ".bmp,image/bmp";
+        const picked = document.createElement("span");
+        picked.textContent = s.params[p] ? ` ${s.params[p]}` : "";
+        input.addEventListener("change", () => {
+          const file = input.files?.[0];
+          if (file) s.params[p] = file.name;
+          else delete s.params[p];
+          picked.textContent = file ? ` ${file.name}` : "";
+        });
+        row.append(input, picked);
+      } else {
+        input.value = s.params[p] ?? "";
+        input.addEventListener("input", () => { s.params[p] = input.value; });
+        row.appendChild(input);
+      }
       li.appendChild(row);
     }
     for (const slot of ["body", "then", "else"] as const) {
@@ -171,7 +186,7 @@ function stepToOp(s: Step): Record<string, unknown> {
     const n = Number(v);
     step[k] = Number.isNaN(n) ? v : n;
   }
-  if ((s.id === "click" || s.id === "double_click" || s.id === "pixel") && step.x === undefined) {
+  if (s.id === "pixel" && step.x === undefined && step.template === undefined) {
     step.x = 0; step.y = 0; step.space = "client_dip";
   }
   if (s.id === "pixel" && step.rgb === undefined) { step.rgb = [0, 0, 0]; step.tol = 0; }

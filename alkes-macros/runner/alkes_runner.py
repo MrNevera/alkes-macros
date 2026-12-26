@@ -8,8 +8,14 @@
 #   - Coordinates are client-DIP; physical pixel is a last-step conversion.
 #   - No persistence, no hooks, no drivers, no network.
 
-import ctypes, json, struct, sys, time
+import ctypes, json, struct, sys, time, os
 from ctypes import wintypes
+try:
+    import cv2
+    import numpy as np
+    OPENCV_AVAILABLE = True
+except ImportError:
+    OPENCV_AVAILABLE = False
 
 # Define Windows structures and constants for SendInput
 # Based on: https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-input
@@ -127,34 +133,115 @@ def load_bmp24(path):
         rows.append(row)
     return w, h, rows
 
+def _screenshot_region(rx, ry, rw, rh):
+    """Capture screen region as numpy array (BGR)."""
+    # GDI implementation of screenshot
+    hwin = USER32.GetDesktopWindow()
+    hdc = USER32.GetDC(hwin)
+    memdc = GDI32.CreateCompatibleDC(hdc)
+    hbm = GDI32.CreateCompatibleBitmap(hdc, rw, rh)
+    GDI32.SelectObject(memdc, hbm)
+    GDI32.BitBlt(memdc, 0, 0, rw, rh, hdc, rx, ry, 0x00CC0020) # SRCCOPY
+
+    class BITMAPINFOHEADER(ctypes.Structure):
+        _fields_ = [("biSize", wintypes.DWORD), ("biWidth", wintypes.LONG), ("biHeight", wintypes.LONG), ("biPlanes", wintypes.WORD), ("biBitCount", wintypes.WORD), ("biCompression", wintypes.DWORD), ("biSizeImage", wintypes.DWORD), ("biXPelsPerMeter", wintypes.LONG), ("biYPelsPerMeter", wintypes.LONG), ("biClrUsed", wintypes.DWORD), ("biClrImportant", wintypes.DWORD)]
+    class BITMAPINFO(ctypes.Structure):
+        _fields_ = [("bmiHeader", BITMAPINFOHEADER), ("bmiColors", wintypes.DWORD * 3)]
+
+    bi = BITMAPINFO()
+    bi.bmiHeader.biSize = ctypes.sizeof(BITMAPINFOHEADER)
+    bi.bmiHeader.biWidth = rw
+    bi.bmiHeader.biHeight = -rh
+    bi.bmiHeader.biPlanes = 1
+    bi.bmiHeader.biBitCount = 32
+    bi.bmiHeader.biCompression = 0
+
+    buf = (ctypes.c_char * (rw * rh * 4))()
+    GDI32.GetDIBits(memdc, hbm, 0, rh, buf, ctypes.byref(bi), 0)
+
+    GDI32.DeleteObject(hbm)
+    GDI32.DeleteDC(memdc)
+    USER32.ReleaseDC(hwin, hdc)
+
+    arr = np.frombuffer(buf, dtype=np.uint8).reshape((rh, rw, 4))
+    return arr[:, :, :3]
+
+def find_target_on_screen(template_path, threshold=0.8, region=None):
+    """Returns (x, y) of the best match if above threshold, else None."""
+    if not OPENCV_AVAILABLE:
+        return None
+
+    if not os.path.isabs(template_path):
+        assets_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", template_path)
+        template_path = assets_path if os.path.exists(assets_path) else os.path.join(os.getcwd(), template_path)
+
+    template = cv2.imread(template_path)
+    if template is None:
+        return None
+
+    if region and len(region) == 4:
+        rx, ry, rw, rh = (int(v) for v in region)
+    else:
+        sw, sh = screen_size()
+        rx, ry, rw, rh = 0, 0, sw, sh
+
+    screen_img = _screenshot_region(rx, ry, rw, rh)
+    if screen_img is None:
+        return None
+
+    result = cv2.matchTemplate(screen_img, template, cv2.TM_CCOEFF_NORMED)
+    min_val, max_val, min_loc, max_loc = cv2.minMaxLoc(result)
+
+    if max_val >= threshold:
+        return rx + max_loc[0] + template.shape[1] // 2, ry + max_loc[1] + template.shape[0] // 2
+    return None
+
 def image_on_screen(op):
-    """True if template BMP appears in region (SAD mean <= threshold)."""
+    """True if template image appears in screen region using OpenCV template matching."""
     path = op.get("template")
     if not path:
         raise Abort("image: template path required")
-    tw, th, tpl = load_bmp24(path)
+    if not OPENCV_AVAILABLE:
+        # Fallback to original implementation if OpenCV not available
+        return _image_on_screen_original(op)
+
+    # Load template using OpenCV
+    if not os.path.isabs(path):
+        # Try assets/ relative to script
+        assets_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", path)
+        if os.path.exists(assets_path):
+            path = assets_path
+        else:
+            # Try current directory
+            path = os.path.join(os.getcwd(), path)
+
+    if not os.path.exists(path):
+        raise Abort(f"image: template file not found: {path}")
+
+    template = cv2.imread(path)
+    if template is None:
+        raise Abort(f"image: could not load template: {path}")
+
+    # Get screen region
     region = op.get("region")
     if region and len(region) == 4:
         rx, ry, rw, rh = (int(v) for v in region)
     else:
         sw, sh = screen_size()
         rx, ry, rw, rh = 0, 0, sw, sh
-    threshold = float(op.get("threshold", 8))
-    step = max(int(op.get("step", 2)), 1)
-    if rw < tw or rh < th:
+
+    threshold = float(op.get("threshold", 0.8))
+
+    # Capture screen region as numpy array
+    screen_img = _screenshot_region(rx, ry, rw, rh)
+    if screen_img is None:
         return False
-    for oy in range(0, rh - th + 1, step):
-        for ox in range(0, rw - tw + 1, step):
-            sad = 0
-            n = tw * th
-            for ty in range(th):
-                for tx in range(tw):
-                    got = pixel_rgb(rx + ox + tx, ry + oy + ty)
-                    want = tpl[ty][tx]
-                    sad += abs(got[0] - want[0]) + abs(got[1] - want[1]) + abs(got[2] - want[2])
-            if sad / n <= threshold:
-                return True
-    return False
+
+    # Template matching using cv2.matchTemplate with TM_CCOEFF_NORMED
+    result = cv2.matchTemplate(screen_img, template, cv2.TM_CCOEFF_NORMED)
+    min_val, max_val, min_loc, max_loc = cv2.minMaxLoc(result)
+
+    return max_val >= threshold
 
 def send_mouse_event(x: int, y: int, button: str = "left", is_down: bool = True):
     """Mouse button at absolute screen pixels (0..screen size)."""
@@ -223,13 +310,27 @@ def exec_op(op, target_info):
     if op_type == "wait":
         time.sleep(op.get("ms", 0) / 1000.0)
     elif op_type == "click":
-        send_mouse_event(op["x"], op["y"], op.get("button", "left"), is_down=True)
-        send_mouse_event(op["x"], op["y"], op.get("button", "left"), is_down=False)
+        if "template" in op:
+            pos = find_target_on_screen(op["template"], op.get("threshold", 0.8), op.get("region"))
+            if pos is None:
+                raise Abort("click: template not found")
+            x, y = pos
+        else:
+            x, y = int(op["x"]), int(op["y"])
+        send_mouse_event(x, y, op.get("button", "left"), is_down=True)
+        send_mouse_event(x, y, op.get("button", "left"), is_down=False)
     elif op_type == "double_click":
-        send_mouse_event(op["x"], op["y"], op.get("button", "left"), is_down=True)
-        send_mouse_event(op["x"], op["y"], op.get("button", "left"), is_down=False)
-        send_mouse_event(op["x"], op["y"], op.get("button", "left"), is_down=True)
-        send_mouse_event(op["x"], op["y"], op.get("button", "left"), is_down=False)
+        if "template" in op:
+            pos = find_target_on_screen(op["template"], op.get("threshold", 0.8), op.get("region"))
+            if pos is None:
+                raise Abort("double_click: template not found")
+            x, y = pos
+        else:
+            x, y = int(op["x"]), int(op["y"])
+        send_mouse_event(x, y, op.get("button", "left"), is_down=True)
+        send_mouse_event(x, y, op.get("button", "left"), is_down=False)
+        send_mouse_event(x, y, op.get("button", "left"), is_down=True)
+        send_mouse_event(x, y, op.get("button", "left"), is_down=False)
     elif op_type == "key":
         combo = op.get("combo")
         if isinstance(combo, str):

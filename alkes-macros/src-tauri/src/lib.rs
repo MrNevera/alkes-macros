@@ -7,6 +7,7 @@
 //     only ever lists and selects visible top-level windows.
 
 use serde::Serialize;
+use tauri::Manager;
 
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -94,18 +95,23 @@ fn list_windows() -> Vec<WindowInfo> {
 
 /// Spawn the Python runner with the macro payload on stdin.
 #[tauri::command]
-fn run_macro(payload: serde_json::Value) -> Result<String, String> {
+fn run_macro(app: tauri::AppHandle, payload: serde_json::Value) -> Result<String, String> {
     let json = serde_json::to_string(&payload).map_err(|e| e.to_string())?;
-    let runner = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../runner/alkes_runner.py");
-    let python = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../runner/python-embed/python.exe");
+
+    // Tauri bundling puts resources in resource_dir()
+    let resource_path = app.path().resource_dir().map_err(|e| e.to_string())?.join("runner");
+    let runner = resource_path.join("alkes_runner.py");
+    let python = resource_path.join("python-embed/python.exe");
+
     if !runner.exists() {
-        return Err(format!("runner not found: {}", runner.display()));
+        return Err(format!("runner not found at: {}", runner.display()));
     }
     if !python.exists() {
-        return Err(format!("python executable not found: {}", python.display()));
+        return Err(format!("python executable not found at: {}", python.display()));
     }
+
     let mut child = std::process::Command::new(python)
-        .arg("-I") // Isolated mode
+        .arg("-I")
         .arg(&runner)
         .arg("-")
         .stdin(std::process::Stdio::piped())

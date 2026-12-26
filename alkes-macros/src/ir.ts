@@ -38,12 +38,12 @@ export interface WaitOp extends Op { ms: number }
 export interface WaitUntilOp extends Op { when: Op; timeout_ms: number; poll_ms?: number }
 export interface RepeatOp extends Op { count?: number; until?: Op; max?: number; body: Op[] }
 export interface IfOp extends Op { when: Op; then: Op[]; else?: Op[] }
-export interface ClickOp extends Op { x: number; y: number; space: Space; button?: "left" | "right" }
-export interface DoubleClickOp extends Op { x: number; y: number; space: Space; button?: "left" | "right" }
+export interface ClickOp extends Op { template?: string; x?: number; y?: number; region?: [number, number, number, number]; threshold?: number; space?: Space; button?: "left" | "right" }
+export interface DoubleClickOp extends Op { template?: string; x?: number; y?: number; region?: [number, number, number, number]; threshold?: number; space?: Space; button?: "left" | "right" }
 export interface KeyOp extends Op { combo: string | ParamRef }
 export interface TypeOp extends Op { text: string | ParamRef }
-export interface PixelOp extends Op { x: number; y: number; space: Space; rgb: [number, number, number]; tol: number }
-export interface ImageOp extends Op { template: string; region?: [number, number, number, number]; space: Space; threshold: number }
+export interface PixelOp extends Op { template?: string; x?: number; y?: number; space?: Space; rgb: [number, number, number]; tol: number }
+export interface ImageOp extends Op { template: string; region?: [number, number, number, number]; space?: Space; threshold: number }
 export interface ActivateOp extends Op {}
 export interface FailIfMissingOp extends Op {}
 
@@ -73,15 +73,15 @@ export interface BlockDef {
 }
 
 export const BLOCKS: BlockDef[] = [
-  { id: "click", label: "Klik (Click)", group: "input", needs_target: true, params: ["x", "y", "button"] },
-  { id: "double_click", label: "Dvostruki klik (Double click)", group: "input", needs_target: true, params: ["x", "y", "button"] },
+  { id: "click", label: "Klik (Click)", group: "input", needs_target: true, params: ["template", "button"] },
+  { id: "double_click", label: "Dvostruki klik (Double click)", group: "input", needs_target: true, params: ["template", "button"] },
   { id: "key", label: "Tipka (Key)", group: "input", needs_target: true, params: ["combo"] },
   { id: "type_text", label: "Upiši tekst (Type text)", group: "input", needs_target: true, params: ["text"] },
   { id: "wait", label: "Čekaj (Wait)", group: "flow", needs_target: false, params: ["ms"] },
   { id: "repeat", label: "Ponovi N puta (Repeat)", group: "flow", needs_target: false, params: ["count"] },
   { id: "stop", label: "Stani (Stop)", group: "flow", needs_target: false },
   { id: "window_foreground", label: "Je li prozor aktivan? (Is window active?)", group: "sense", needs_target: true },
-  { id: "pixel", label: "Boja piksela (Pixel color)", group: "sense", needs_target: true, params: ["x", "y", "rgb", "tol"] },
+  { id: "pixel", label: "Boja piksela (Pixel color)", group: "sense", needs_target: true, params: ["template", "rgb", "tol"] },
   { id: "image_on_screen", label: "Slika u prozoru (Image in window)", group: "sense", needs_target: true, params: ["template", "region", "threshold"] },
   { id: "activate_target", label: "Aktiviraj ciljni prozor (Activate target)", group: "app", needs_target: true },
   { id: "fail_if_target_missing", label: "Prekini ako cilja nema (Fail if target missing)", group: "app", needs_target: true },
