@@ -97,10 +97,15 @@ fn list_windows() -> Vec<WindowInfo> {
 fn run_macro(payload: serde_json::Value) -> Result<String, String> {
     let json = serde_json::to_string(&payload).map_err(|e| e.to_string())?;
     let runner = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../runner/alkes_runner.py");
+    let python = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../runner/python-embed/python.exe");
     if !runner.exists() {
         return Err(format!("runner not found: {}", runner.display()));
     }
-    let mut child = std::process::Command::new("py")
+    if !python.exists() {
+        return Err(format!("python executable not found: {}", python.display()));
+    }
+    let mut child = std::process::Command::new(python)
+        .arg("-I") // Isolated mode
         .arg(&runner)
         .arg("-")
         .stdin(std::process::Stdio::piped())

@@ -187,7 +187,7 @@ function stepToOp(s: Step): Record<string, unknown> {
 }
 
 function buildMacro(): Macro {
-  const body = steps.map(stepToOp) as Macro["body"];
+  const body = steps.map(stepToOp) as unknown as Macro["body"];
   return {
     version: 1,
     name: "alkes-macro",
